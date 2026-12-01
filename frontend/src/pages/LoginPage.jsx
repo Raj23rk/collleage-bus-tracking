@@ -1,14 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bus, Lock, Mail, Sparkles } from 'lucide-react';
+import { Bus, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-
-const DEMO_ACCOUNTS = [
-  { label: 'Admin', email: 'admin@college.edu', password: 'password123', badge: 'bg-blue-100 text-blue-700' },
-  { label: 'Staff / Scanner', email: 'staff@college.edu', password: 'password123', badge: 'bg-emerald-100 text-emerald-700' },
-  { label: 'Driver (Bus 01)', email: 'driver1@college.edu', password: 'password123', badge: 'bg-amber-100 text-amber-700' },
-  { label: 'Student (Arun)', email: 'student1@college.edu', password: 'password123', badge: 'bg-purple-100 text-purple-700' },
-];
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -30,21 +23,6 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const user = await login(email, password);
-      redirectByRole(user.role);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Login failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDemo = async (acc) => {
-    setEmail(acc.email);
-    setPassword(acc.password);
-    setError('');
-    setLoading(true);
-    try {
-      const user = await login(acc.email, acc.password);
       redirectByRole(user.role);
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed');
@@ -84,7 +62,7 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@college.edu"
+                placeholder="you@college.edu"
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -114,25 +92,6 @@ export default function LoginPage() {
           >
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
-
-          <div className="pt-4 border-t border-slate-100">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 mb-2.5">
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>Quick Demo Logins (password: password123)</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => handleDemo(acc)}
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold text-left hover:opacity-85 transition-opacity cursor-pointer ${acc.badge}`}
-                >
-                  {acc.label}
-                </button>
-              ))}
-            </div>
-          </div>
         </form>
       </div>
     </div>

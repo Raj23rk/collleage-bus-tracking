@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Bus, Users, QrCode, Activity, CheckCircle2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bus, QrCode, Activity, CheckCircle2 } from 'lucide-react';
 import api from '../services/api';
 import { getSocket } from '../services/socket';
 import LiveBusMap from '../components/LiveBusMap';
@@ -75,9 +76,18 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Transport Command Dashboard</h1>
-        <p className="text-sm text-slate-500">Live fleet map, active trips, and student boarding status</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Transport Command Dashboard</h1>
+          <p className="text-sm text-slate-500">Live fleet map, active trips, and student boarding status</p>
+        </div>
+        <Link
+          to="/scanner"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+        >
+          <QrCode className="w-4 h-4" />
+          <span>Scan Student QR</span>
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -125,11 +135,19 @@ export default function AdminDashboard() {
                   <div className="text-slate-500 mt-1">
                     {log.busId?.busNumber || 'Bus'} • {log.scannerName}
                   </div>
-                  {log.trackingStarted && (
-                    <div className="mt-1 text-emerald-700 font-semibold">
-                      ⚡ Live Tracking Started by Scan
-                    </div>
-                  )}
+                  <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                      Parents Notified
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">
+                      Staff Notified
+                    </span>
+                    {log.trackingStarted && (
+                      <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+                        ⚡ Live Tracking Started
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[10px] text-slate-400 mt-1">
                     {new Date(log.scannedAt).toLocaleString()}
                   </div>

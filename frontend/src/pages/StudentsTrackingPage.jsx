@@ -31,21 +31,29 @@ export default function StudentsTrackingPage() {
   const [bulkStatus, setBulkStatus] = useState('Boarded');
   const [viewingCard, setViewingCard] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
-  const [form, setForm] = useState({
+  const emptyForm = {
     name: '',
     email: '',
     registerNumber: '',
-    department: 'Computer Science (CSE)',
-    year: '2nd Year',
-    bloodGroup: 'O+',
+    department: '',
+    year: '',
+    bloodGroup: '',
+    dateOfBirth: '',
+    gender: '',
+    district: '',
+    validFrom: '',
+    photoUrl: '',
     parentName: '',
     parentMobile: '',
-    staffName: 'Transport Coordinator',
+    parent2Name: '',
+    parent2Mobile: '',
+    staffName: '',
     staffNumber: '',
     routeId: '',
     busId: '',
     stopId: '',
-  });
+  };
+  const [form, setForm] = useState(emptyForm);
   const [msg, setMsg] = useState('');
 
   const loadAll = async () => {
@@ -102,21 +110,7 @@ export default function StudentsTrackingPage() {
     try {
       await api.post('/students', form);
       setShowAdd(false);
-      setForm({
-        name: '',
-        email: '',
-        registerNumber: '',
-        department: 'Computer Science (CSE)',
-        year: '2nd Year',
-        bloodGroup: 'O+',
-        parentName: '',
-        parentMobile: '',
-        staffName: 'Transport Coordinator',
-        staffNumber: '',
-        routeId: '',
-        busId: '',
-        stopId: '',
-      });
+      setForm(emptyForm);
       setMsg('Student & Digital Bus Pass ID Card created!');
       loadAll();
     } catch (err) {
@@ -275,7 +269,14 @@ export default function StudentsTrackingPage() {
                     <Phone className="w-3 h-3 text-emerald-600" />
                     <span>{s.parentMobile}</span>
                   </div>
-                  <div className="text-slate-400">{s.parentName}</div>
+                  <div className="text-slate-400">{s.parentName || 'Parent 1'}</div>
+                  {s.parent2Mobile && (
+                    <div className="mt-1 font-medium text-slate-700 flex items-center gap-1">
+                      <Phone className="w-3 h-3 text-blue-600" />
+                      <span>{s.parent2Mobile}</span>
+                      <span className="text-slate-400 font-normal">({s.parent2Name || 'Parent 2'})</span>
+                    </div>
+                  )}
                 </td>
                 <td className="p-3.5 text-xs">
                   <div className="font-medium text-slate-800">{s.staffNumber}</div>
@@ -333,12 +334,25 @@ export default function StudentsTrackingPage() {
             <form onSubmit={handleCreateStudent} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <input required placeholder="Student Full Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
               <input required type="email" placeholder="Student Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
-              <input required placeholder="Register No (e.g. 24CSE099)" value={form.registerNumber} onChange={(e) => setForm({ ...form, registerNumber: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
-              <input required placeholder="Department (e.g. CSE)" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
-              <input required placeholder="Parent Name" value={form.parentName} onChange={(e) => setForm({ ...form, parentName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
-              <input required placeholder="Parent Mobile (+91 ...)" value={form.parentMobile} onChange={(e) => setForm({ ...form, parentMobile: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
-              <input placeholder="Staff / Advisor Name" value={form.staffName} onChange={(e) => setForm({ ...form, staffName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input required placeholder="Register No" value={form.registerNumber} onChange={(e) => setForm({ ...form, registerNumber: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input required placeholder="Department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input placeholder="Year (e.g. 2nd Year)" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input type="date" title="Date of Birth" value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300 bg-white">
+                <option value="">Select Gender</option>
+                <option value="FEMALE">FEMALE</option>
+                <option value="MALE">MALE</option>
+                <option value="OTHER">OTHER</option>
+              </select>
+              <input placeholder="District / City" value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input required placeholder="Parent 1 Name" value={form.parentName} onChange={(e) => setForm({ ...form, parentName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input required placeholder="Parent 1 Mobile" value={form.parentMobile} onChange={(e) => setForm({ ...form, parentMobile: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input placeholder="Parent 2 Name (Optional)" value={form.parent2Name} onChange={(e) => setForm({ ...form, parent2Name: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input placeholder="Parent 2 Mobile (Optional)" value={form.parent2Mobile} onChange={(e) => setForm({ ...form, parent2Mobile: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input placeholder="Assigned Staff Name" value={form.staffName} onChange={(e) => setForm({ ...form, staffName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
               <input required placeholder="Staff Contact Number" value={form.staffNumber} onChange={(e) => setForm({ ...form, staffNumber: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input type="date" title="Valid From" value={form.validFrom} onChange={(e) => setForm({ ...form, validFrom: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
+              <input placeholder="Photo URL (Optional)" value={form.photoUrl} onChange={(e) => setForm({ ...form, photoUrl: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
               <select value={form.routeId} onChange={(e) => setForm({ ...form, routeId: e.target.value, stopId: '' })} className="px-3 py-2 rounded-xl border border-slate-300 bg-white">
                 <option value="">Select Route</option>
                 {routes.map((r) => (

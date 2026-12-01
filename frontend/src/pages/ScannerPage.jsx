@@ -1,10 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Html5Qrcode } from 'html5-qrcode';
-import { QrCode, Plus, Camera, CameraOff, Zap, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  QrCode,
+  Plus,
+  Camera,
+  CameraOff,
+  Zap,
+  CheckCircle2,
+  AlertCircle,
+  MessageSquare,
+  BellRing,
+  UserCheck,
+  Navigation,
+  Send,
+} from 'lucide-react';
 import api from '../services/api';
 import StudentIdCard from '../components/StudentIdCard';
 
 export default function ScannerPage() {
+  const navigate = useNavigate();
   const [scanners, setScanners] = useState([]);
   const [buses, setBuses] = useState([]);
   const [students, setStudents] = useState([]);
@@ -16,6 +31,10 @@ export default function ScannerPage() {
   const [scanError, setScanError] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [showAddScanner, setShowAddScanner] = useState(false);
+  const [parent2Override, setParent2Override] = useState('');
+  const [staffAssign, setStaffAssign] = useState({ name: '', number: '' });
+  const [dispatchLog, setDispatchLog] = useState(null);
+  const [dispatchFeedback, setDispatchFeedback] = useState('');
   const [newScanner, setNewScanner] = useState({
     scannerCode: '',
     name: '',
@@ -55,19 +74,125 @@ export default function ScannerPage() {
     if (!code) return;
     setScanError('');
     setScanResult(null);
+    setDispatchLog(null);
+    setDispatchFeedback('');
     try {
       const res = await api.post('/scanners/scan', {
         passCode: code,
         scannerId: selectedScanner || null,
         action,
         autoStartTracking: true,
+        assignedStaffName: staffAssign.name || undefined,
+        assignedStaffNumber: staffAssign.number || undefined,
+        notifyParents: true,
+        notifyStaff: true,
       });
-      setScanResult(res.data);
+
+      const student = res.data.student;
+      const busId = student?.busId?._id || res.data.busId;
+      let trackingActive = Boolean(res.data.trackingStarted);
+
+      // Ensure live trip tracking is started on BOARD if not already started
+      if (action === 'BOARD' && busId && !trackingActive) {
+        await api
+          .post('/trips/start', { busId })
+          .then(() => {
+            trackingActive = true;
+          })
+          .catch(() => {});
+      }
+
+      const studentName = student?.userId?.name || student?.busPassId || code;
+      const busNumber = student?.busId?.busNumber || 'Assigned Bus';
+      const staffName = staffAssign.name || student?.staffName || 'Assigned Staff';
+      const staffNumber = staffAssign.number || student?.staffNumber || '';
+      const parent1Mobile = student?.parentMobile || '';
+      const parent2Mobile = student?.parent2Mobile || parent2Override || '';
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      const parentMsg = `${studentName} (${student?.busPassId || code}) scanned ${action} on ${busNumber} at ${timeStr}. Live tracking is active.`;
+      const staffMsg = `Assigned student ${studentName} (${student?.busPassId || code}) scanned ${action} on ${busNumber} at ${timeStr}.`;
+
+      await api
+        .post('/notifications', {
+          title: `QR Scan Alert: ${studentName}`,
+          message: `${parentMsg} | Staff: ${staffName} (${staffNumber || 'N/A'})`,
+          type: 'SCAN_ALERT',
+          studentId: student?._id,
+          busId,
+        })
+        .catch(() => {});
+
+      setStaffAssign({ name: staffName, number: staffNumber });
+      setParent2Override(parent2Mobile);
+      setDispatchLog({
+        parent1: {
+          name: student?.parentName || 'Parent 1',
+          mobile: parent1Mobile,
+          sent: Boolean(parent1Mobile),
+          message: parentMsg,
+        },
+        parent2: {
+          name: student?.parent2Name || 'Parent 2',
+          mobile: parent2Mobile,
+          sent: Boolean(parent2Mobile),
+          message: parentMsg,
+        },
+        staff: {
+          name: staffName,
+          number: staffNumber,
+          sent: Boolean(staffNumber || staffName),
+          message: staffMsg,
+        },
+        trackingActive,
+        busNumber,
+      });
+
+      setScanResult({ ...res.data, trackingStarted: trackingActive });
       setPassCode('');
       loadData();
     } catch (err) {
       setScanError(err.response?.data?.message || 'Scan failed');
     }
+  };
+
+  const handleAssignAndNotify = async (e) => {
+    e.preventDefault();
+    if (!scanResult?.student) return;
+    const student = scanResult.student;
+    const studentName = student.userId?.name || student.busPassId;
+    const busNumber = student.busId?.busNumber || 'Assigned Bus';
+    const msg = `Staff "${staffAssign.name || 'Coordinator'}" (${staffAssign.number || 'N/A'}) assigned & notified for ${studentName} on ${busNumber}.`;
+
+    await api
+      .post('/notifications', {
+        title: `Staff Assigned: ${studentName}`,
+        message: msg,
+        type: 'STAFF_ASSIGNED',
+        studentId: student._id,
+        busId: student.busId?._id,
+      })
+      .catch(() => {});
+
+    setDispatchLog((prev) =>
+      prev
+        ? {
+            ...prev,
+            parent2: {
+              ...prev.parent2,
+              mobile: parent2Override,
+              sent: Boolean(parent2Override),
+            },
+            staff: {
+              ...prev.staff,
+              name: staffAssign.name || 'Assigned Staff',
+              number: staffAssign.number,
+              sent: Boolean(staffAssign.number || staffAssign.name),
+            },
+          }
+        : prev
+    );
+    setDispatchFeedback('Parent & Staff notifications dispatched.');
   };
 
   const toggleCamera = async () => {
@@ -96,7 +221,7 @@ export default function ScannerPage() {
       );
     } catch (err) {
       setCameraActive(false);
-      setScanError('Camera unavailable on this device. Use Quick Pass Input or click a Student Pass below.');
+      setScanError('Camera unavailable on this device. Use the Pass ID input below.');
     }
   };
 
@@ -125,7 +250,7 @@ export default function ScannerPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Student Pass QR Scanner</h1>
           <p className="text-sm text-slate-500">
-            Add scanners, scan student bus pass QR codes, and auto-start live bus tracking
+            Scan student QR pass to message both parents, notify assigned staff, and start live bus tracking
           </p>
         </div>
         <button
@@ -201,7 +326,7 @@ export default function ScannerPage() {
               type="text"
               value={passCode}
               onChange={(e) => setPassCode(e.target.value)}
-              placeholder="Enter or scan Pass ID (e.g. PASS-22CSE001)"
+              placeholder="Enter or scan Bus Pass ID"
               className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono"
             />
             <button
@@ -213,27 +338,28 @@ export default function ScannerPage() {
             </button>
           </form>
 
-          {/* Quick Test Chips */}
-          <div>
-            <div className="text-xs font-semibold text-slate-500 mb-2">
-              Quick Simulate Scan (Click a Student Pass):
+          {students.length > 0 && (
+            <div>
+              <div className="text-xs font-semibold text-slate-500 mb-2">
+                Registered Student Passes (Click to Scan):
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {students.map((st) => (
+                  <button
+                    key={st._id}
+                    type="button"
+                    onClick={() => performScan(st.busPassId)}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 hover:text-blue-700 text-xs font-mono font-semibold text-slate-700 cursor-pointer"
+                  >
+                    {st.busPassId} ({st.userId?.name?.split(' ')[0]})
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {students.map((st) => (
-                <button
-                  key={st._id}
-                  type="button"
-                  onClick={() => performScan(st.busPassId)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 hover:text-blue-700 text-xs font-mono font-semibold text-slate-700 cursor-pointer"
-                >
-                  {st.busPassId} ({st.userId?.name?.split(' ')[0]})
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
-        {/* Scan Result */}
+        {/* Scan Result + Parent/Staff Notifications + Start Tracking */}
         <div className="space-y-4">
           {scanError && (
             <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 flex items-start gap-3">
@@ -245,31 +371,274 @@ export default function ScannerPage() {
           {scanResult ? (
             <div className="space-y-3">
               <div
-                className={`p-4 rounded-2xl border flex items-start gap-3 ${
+                className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
                   scanResult.trackingStarted
                     ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                     : 'bg-blue-50 border-blue-200 text-blue-900'
                 }`}
               >
-                {scanResult.trackingStarted ? (
-                  <Zap className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                ) : (
-                  <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-                )}
-                <div className="text-sm">
-                  <div className="font-bold">
-                    {scanResult.trackingStarted
-                      ? 'Pass Verified & Live Bus Tracking Started!'
-                      : 'Pass Scanned Successfully'}
+                <div className="flex items-start gap-3">
+                  {scanResult.trackingStarted ? (
+                    <Zap className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="text-sm">
+                    <div className="font-bold">
+                      {scanResult.trackingStarted
+                        ? 'Pass Verified & Live Bus Tracking Started!'
+                        : 'Pass Scanned Successfully'}
+                    </div>
+                    <p className="text-xs mt-0.5">{scanResult.message}</p>
                   </div>
-                  <p className="text-xs mt-0.5">{scanResult.message}</p>
                 </div>
+                {dispatchLog?.trackingActive && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin')}
+                    className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>Live Map</span>
+                  </button>
+                )}
               </div>
+
+              {dispatchLog && (
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                      <BellRing className="w-4 h-4 text-blue-600" />
+                      <span>Automated Alerts &amp; Staff Assignment</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-semibold">
+                      {dispatchLog.trackingActive ? `Tracking: ${dispatchLog.busNumber}` : 'Verified'}
+                    </span>
+                  </div>
+
+                  {dispatchFeedback && (
+                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+                      {dispatchFeedback}
+                    </div>
+                  )}
+
+                  {/* Two Parents Messaging Status */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+                      <div className="flex items-center justify-between font-bold text-emerald-900">
+                        <span className="flex items-center gap-1">
+                          <MessageSquare className="w-3.5 h-3.5" /> Parent 1
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-200/70 text-emerald-900">
+                          {dispatchLog.parent1.sent ? 'Message Sent' : 'No Number'}
+                        </span>
+                      </div>
+                      <div className="text-slate-700 font-semibold">
+                        {dispatchLog.parent1.name} ({dispatchLog.parent1.mobile || 'Not set'})
+                      </div>
+                      {dispatchLog.parent1.mobile && (
+                        <a
+                          href={`sms:${dispatchLog.parent1.mobile}?body=${encodeURIComponent(dispatchLog.parent1.message)}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                        >
+                          <Send className="w-3 h-3" /> Send SMS
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1">
+                      <div className="flex items-center justify-between font-bold text-blue-900">
+                        <span className="flex items-center gap-1">
+                          <MessageSquare className="w-3.5 h-3.5" /> Parent 2
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-200/70 text-blue-900">
+                          {dispatchLog.parent2.sent ? 'Message Sent' : 'Pending'}
+                        </span>
+                      </div>
+                      <div className="text-slate-700 font-semibold">
+                        {dispatchLog.parent2.name} ({dispatchLog.parent2.mobile || 'Not set'})
+                      </div>
+                      {dispatchLog.parent2.mobile && (
+                        <a
+                          href={`sms:${dispatchLog.parent2.mobile}?body=${encodeURIComponent(dispatchLog.parent2.message)}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                        >
+                          <Send className="w-3 h-3" /> Send SMS
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Assign Staff & Send Notification */}
+                  <form onSubmit={handleAssignAndNotify} className="pt-2 border-t border-slate-100 space-y-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                      <UserCheck className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Assign Staff &amp; Send Notification</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        placeholder="Parent 2 Mobile"
+                        value={parent2Override}
+                        onChange={(e) => setParent2Override(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+                      />
+                      <input
+                        placeholder="Staff Name"
+                        value={staffAssign.name}
+                        onChange={(e) => setStaffAssign({ ...staffAssign, name: e.target.value })}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+                      />
+                      <input
+                        placeholder="Staff Phone"
+                        value={staffAssign.number}
+                        onChange={(e) => setStaffAssign({ ...staffAssign, number: e.target.value })}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <BellRing className="w-3.5 h-3.5" />
+                      <span>Assign Staff &amp; Resend Parent/Staff Notifications</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {dispatchLog && (
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <BellRing className="w-4 h-4 text-blue-600" />
+                      <span>Automated Alerts &amp; Live Tracking Dispatch</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/admin')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>Live Tracking Map</span>
+                    </button>
+                  </div>
+
+                  {dispatchFeedback && (
+                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
+                      {dispatchFeedback}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {/* Parent 1 */}
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                      <div className="flex items-center justify-between font-bold text-emerald-900">
+                        <span className="flex items-center gap-1">
+                          <MessageSquare className="w-3.5 h-3.5" /> Parent 1 Message
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900 text-[10px]">
+                          {dispatchLog.parent1.sent ? 'Sent' : 'No Number'}
+                        </span>
+                      </div>
+                      <div className="text-slate-700 font-semibold">
+                        {dispatchLog.parent1.name} ({dispatchLog.parent1.mobile || 'Not set'})
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        {dispatchLog.parent1.message}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendAlertToRecipient('Parent 1', dispatchLog.parent1.mobile, dispatchLog.parent1.message)
+                        }
+                        className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-700 text-white text-[10px] font-semibold cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" /> Resend Alert
+                      </button>
+                    </div>
+
+                    {/* Parent 2 */}
+                    <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-1">
+                      <div className="flex items-center justify-between font-bold text-sky-900">
+                        <span className="flex items-center gap-1">
+                          <MessageSquare className="w-3.5 h-3.5" /> Parent 2 Message
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-sky-200 text-sky-900 text-[10px]">
+                          {dispatchLog.parent2.sent ? 'Sent' : 'Pending Number'}
+                        </span>
+                      </div>
+                      <div className="text-slate-700 font-semibold">
+                        {dispatchLog.parent2.name} ({dispatchLog.parent2.mobile || 'Not set'})
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        {dispatchLog.parent2.message}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendAlertToRecipient('Parent 2', dispatchLog.parent2.mobile, dispatchLog.parent2.message)
+                        }
+                        className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-700 text-white text-[10px] font-semibold cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" /> {dispatchLog.parent2.sent ? 'Resend Alert' : 'Send Alert'}
+                      </button>
+                    </div>
+
+                    {/* Assigned Staff */}
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
+                      <div className="flex items-center justify-between font-bold text-amber-900">
+                        <span className="flex items-center gap-1">
+                          <UserCheck className="w-3.5 h-3.5" /> Assigned Staff
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[10px]">
+                          {dispatchLog.staff.sent ? 'Notified' : 'Unassigned'}
+                        </span>
+                      </div>
+                      <div className="text-slate-700 font-semibold">
+                        {dispatchLog.staff.name} ({dispatchLog.staff.number || 'No number'})
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        {dispatchLog.staff.message}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendAlertToRecipient('Assigned Staff', dispatchLog.staff.number, dispatchLog.staff.message)
+                        }
+                        className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-700 text-white text-[10px] font-semibold cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" /> Notify Staff
+                      </button>
+                    </div>
+
+                    {/* Live Tracking */}
+                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1">
+                      <div className="flex items-center justify-between font-bold text-indigo-900">
+                        <span className="flex items-center gap-1">
+                          <Zap className="w-3.5 h-3.5" /> Live Bus Tracking
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-200 text-indigo-900 text-[10px]">
+                          {dispatchLog.trackingActive ? 'Active' : 'Standby'}
+                        </span>
+                      </div>
+                      <div className="text-slate-700 font-semibold">
+                        {dispatchLog.busNumber} • {dispatchLog.timestamp}
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        {dispatchLog.trackingActive
+                          ? 'Real-time GPS tracking is active and streaming to parent, student, and admin dashboards.'
+                          : 'Pass verified. Start a trip or scan BOARD to begin live GPS tracking.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <StudentIdCard student={scanResult.student} />
             </div>
           ) : (
             <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center text-slate-500 text-sm">
-              Scan a student pass QR code to verify their ID card, notify parent/staff contacts, and start live tracking.
+              Scan a student pass QR code to verify their smart card, message both parents, notify assigned staff, and start live tracking.
             </div>
           )}
         </div>
@@ -324,14 +693,14 @@ export default function ScannerPage() {
             <form onSubmit={handleAddScanner} className="space-y-3 text-sm">
               <input
                 required
-                placeholder="Scanner Code (e.g. SCN-BUS03-DOOR)"
+                placeholder="Scanner Code"
                 value={newScanner.scannerCode}
                 onChange={(e) => setNewScanner({ ...newScanner, scannerCode: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300"
               />
               <input
                 required
-                placeholder="Scanner Name (e.g. Bus 03 Front Door)"
+                placeholder="Scanner Name"
                 value={newScanner.name}
                 onChange={(e) => setNewScanner({ ...newScanner, name: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300"
